@@ -1,0 +1,575 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Painel Processos Concluídos e em Andamento - 2025</title>
+    
+    <!-- 1. Carregando Bibliotecas Base (Ordem Importante) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- React e ReactDOM (Versão 18.2.0 Fixa para evitar warnings de defaultProps) -->
+    <script src="https://unpkg.com/react@18.2.0/umd/react.development.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18.2.0/umd/react-dom.development.js" crossorigin></script>
+    
+    <!-- PropTypes (Necessário para o Recharts funcionar via CDN) -->
+    <script src="https://unpkg.com/prop-types/prop-types.min.js"></script>
+    
+    <!-- Recharts -->
+    <script src="https://unpkg.com/recharts@2.12.7/umd/Recharts.js"></script>
+    
+    <!-- Babel para traduzir JSX no navegador -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <!-- Estilos Adicionais -->
+    <style>
+        body { background-color: #f9fafb; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        .recharts-wrapper { margin: 0 auto; }
+        /* Ajuste para evitar flashes de conteúdo não estilizado */
+        #root:empty::before {
+            content: "Carregando painel...";
+            display: block;
+            text-align: center;
+            padding: 2rem;
+            color: #6b7280;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Ponto de Montagem do React -->
+    <div id="root"></div>
+
+    <!-- Código da Aplicação -->
+    <script type="text/babel">
+        // Adicionando filtro preventivo para warnings residuais de bibliotecas
+        const originalConsoleError = console.error;
+        console.error = (...args) => {
+            if (args[0] && typeof args[0] === 'string' && args[0].includes('defaultProps')) return;
+            originalConsoleError(...args);
+        };
+
+        const { useState, useMemo } = React;
+        // Garantindo que o Recharts está acessível
+        const { 
+            BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, 
+            PieChart, Pie, Cell, AreaChart, Area 
+        } = window.Recharts;
+
+        // --- ÍCONES SVG ---
+        const IconLayoutDashboard = () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg>;
+        const IconFilter = () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>;
+        const IconCalendar = () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect width="18" height="18" x="3" y="4" rx="2" ry="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/></svg>;
+        const IconFileText = () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/></svg>;
+        const IconPieChart = () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg>;
+        const IconTrendingUp = () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>;
+        const IconCheckCircle = ({ className }) => <svg className={className} xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>;
+        const IconClock = ({ className }) => <svg className={className} xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>;
+        const IconAlertCircle = () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>;
+        const IconBuilding2 = () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/><path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/><path d="M10 6h4"/><path d="M10 10h4"/><path d="M10 14h4"/><path d="M10 18h4"/></svg>;
+
+        // --- DADOS (SUOFIS REMOVIDO) ---
+        const RAW_DATA = [
+            { setor: "CLA", assunto: "ALTERAÇÃO DE RAZÃO SOCIAL", andamento: 0, q1: 0, q2: 1, q3: 0, q4: 0, totalConc: 1, total: 1 },
+            { setor: "CLU", assunto: "ALTERAÇÃO DE TAC", andamento: 10, q1: 0, q2: 0, q3: 1, q4: 0, totalConc: 1, total: 11 },
+            { setor: "CLU", assunto: "ALVARÁ DE CONCLUSÃO DE OBRAS (INFRAESTRUTURA)", andamento: 5, q1: 0, q2: 0, q3: 0, q4: 1, totalConc: 1, total: 6 },
+            { setor: "CLU", assunto: "ALVARÁ DE HABITE-SE", andamento: 212, q1: 53, q2: 114, q3: 69, q4: 40, totalConc: 276, total: 488 },
+            { setor: "CLU", assunto: "ALVARÁ DE HABITE-SE DE REGULARIZAÇÃO", andamento: 107, q1: 9, q2: 14, q3: 20, q4: 24, totalConc: 67, total: 174 },
+            { setor: "CLA", assunto: "ANÁLISE DE ORIENTAÇÃO PRÉVIA (AOP)", andamento: 12, q1: 0, q2: 0, q3: 0, q4: 0, totalConc: 0, total: 12 },
+            { setor: "CLA", assunto: "ATENDIMENTO/ PRORROGAÇÃO/ REVISÃO DE CONDICIONANTES", andamento: 80, q1: 16, q2: 7, q3: 26, q4: 15, totalConc: 64, total: 144 },
+            { setor: "CLU", assunto: "AUTENTICAÇÃO DE PLANTAS", andamento: 2, q1: 0, q2: 0, q3: 0, q4: 1, totalConc: 1, total: 3 },
+            { setor: "CLA", assunto: "AUTORIZAÇÃO", andamento: 1, q1: 0, q2: 2, q3: 1, q4: 1, totalConc: 4, total: 5 },
+            { setor: "CLA", assunto: "AUTORIZAÇÃO AMBIENTAL", andamento: 5, q1: 1, q2: 0, q3: 1, q4: 1, totalConc: 3, total: 8 },
+            { setor: "GELAP", assunto: "AUTORIZAÇÃO IMPL. GALHARDETE/ESTANDARTE", andamento: 1, q1: 0, q2: 0, q3: 0, q4: 0, totalConc: 0, total: 1 },
+            { setor: "GELAP", assunto: "AUTORIZAÇÃO IMPL. LETREIRO/TOLDO/TAPUME", andamento: 4, q1: 7, q2: 5, q3: 3, q4: 1, totalConc: 16, total: 20 },
+            { setor: "GELAP", assunto: "AUTORIZAÇÃO IMPL. OUTDOOR/PAINEL", andamento: 6, q1: 6, q2: 5, q3: 6, q4: 1, totalConc: 18, total: 24 },
+            { setor: "CLU", assunto: "AUTORIZAÇÃO LIBERAÇÃO DE LOTES CAUCIONADOS", andamento: 3, q1: 0, q2: 2, q3: 0, q4: 0, totalConc: 2, total: 5 },
+            { setor: "CPA", assunto: "AUTORIZAÇÃO PODA/CORTE ÁRVORES", andamento: 26, q1: 20, q2: 21, q3: 27, q4: 23, totalConc: 91, total: 117 },
+            { setor: "CLA", assunto: "AUTORIZAÇÃO SUPRESSÃO VEGETAÇÃO (ASV)", andamento: 13, q1: 1, q2: 1, q3: 1, q4: 0, totalConc: 3, total: 16 },
+            { setor: "CLA", assunto: "BAIXA DE LICENÇA AMBIENTAL", andamento: 2, q1: 0, q2: 0, q3: 0, q4: 0, totalConc: 0, total: 2 },
+            { setor: "CLA", assunto: "CERTIDÃO AMBIENTAL", andamento: 8, q1: 5, q2: 6, q3: 1, q4: 0, totalConc: 12, total: 20 },
+            { setor: "CLU", assunto: "CERTIDÃO DE DEMOLIÇÃO", andamento: 10, q1: 2, q2: 4, q3: 2, q4: 6, totalConc: 14, total: 24 },
+            { setor: "CLU", assunto: "CERTIDÃO DE EDIFICAÇÃO", andamento: 9, q1: 1, q2: 1, q3: 0, q4: 1, totalConc: 3, total: 12 },
+            { setor: "CIM", assunto: "CERTIDÃO DE INFORMAÇÃO DE ÁREA", andamento: 8, q1: 13, q2: 6, q3: 11, q4: 10, totalConc: 40, total: 48 },
+            { setor: "SEHAB", assunto: "CERTIDÃO NARRATIVA", andamento: 5, q1: 0, q2: 0, q3: 0, q4: 0, totalConc: 0, total: 5 },
+            { setor: "CPP", assunto: "CONSULTA PRÉVIA", andamento: 35, q1: 33, q2: 56, q3: 56, q4: 25, totalConc: 170, total: 205 },
+            { setor: "CIM", assunto: "CÓPIA DE PLANTA PARCELAMENTO", andamento: 2, q1: 0, q2: 0, q3: 0, q4: 0, totalConc: 0, total: 2 },
+            { setor: "CIM", assunto: "DECLARAÇÃO DE ENDEREÇO DO IMÓVEL", andamento: 1, q1: 17, q2: 18, q3: 17, q4: 3, totalConc: 55, total: 56 },
+            { setor: "CLA", assunto: "INEXIGIBILIDADE DE LICENCIAMENTO AMBIENTAL", andamento: 45, q1: 10, q2: 19, q3: 52, q4: 26, totalConc: 107, total: 152 },
+            { setor: "CLA", assunto: "LICENÇA AMBIENTAL DE ALTERAÇÃO (LAA)", andamento: 1, q1: 0, q2: 0, q3: 3, q4: 0, totalConc: 3, total: 4 },
+            { setor: "CLA", assunto: "LICENÇA AMBIENTAL DE OPERAÇÃO (LAO)", andamento: 1, q1: 2, q2: 0, q3: 1, q4: 1, totalConc: 4, total: 5 },
+            { setor: "CLA", assunto: "LICENÇA AMBIENTAL PRÉVIA (LAP)", andamento: 1, q1: 0, q2: 0, q3: 0, q4: 1, totalConc: 1, total: 2 },
+            { setor: "CLA", assunto: "LICENÇA AMBIENTAL SIMPLIFICADA (LAS)", andamento: 51, q1: 17, q2: 27, q3: 19, q4: 8, totalConc: 71, total: 122 },
+            { setor: "CLA", assunto: "LICENÇA EXPLORAÇÃO SUBSTÂNCIAS MINERAIS", andamento: 2, q1: 0, q2: 0, q3: 2, q4: 0, totalConc: 2, total: 4 },
+            { setor: "CLU", assunto: "LICENÇA PARA AMEMBRAMENTO", andamento: 33, q1: 4, q2: 3, q3: 5, q4: 1, totalConc: 13, total: 46 },
+            { setor: "CLU", assunto: "LICENÇA PARA AMPLIAÇÃO E/OU REFORMA", andamento: 79, q1: 8, q2: 24, q3: 23, q4: 14, totalConc: 69, total: 148 },
+            { setor: "CLU", assunto: "LICENÇA CONST. EDIF. PLURIRESIDENCIAL", andamento: 52, q1: 1, q2: 0, q3: 7, q4: 9, totalConc: 17, total: 69 },
+            { setor: "CLU", assunto: "LICENÇA CONST. EDIF. UNIRESIDENCIAL", andamento: 151, q1: 86, q2: 94, q3: 115, q4: 71, totalConc: 366, total: 517 },
+            { setor: "CLU", assunto: "LICENÇA CONST. ESTABELECIMENTOS NÃO RESID.", andamento: 51, q1: 5, q2: 1, q3: 8, q4: 3, totalConc: 17, total: 68 },
+            { setor: "CLU", assunto: "LICENÇA CONST. MURO/GRADIL/CONTENÇÃO", andamento: 28, q1: 0, q2: 1, q3: 3, q4: 5, totalConc: 9, total: 37 },
+            { setor: "CLU", assunto: "LICENÇA CONST. URBANIZAÇÃO INTEGRADA", andamento: 8, q1: 0, q2: 0, q3: 1, q4: 1, totalConc: 2, total: 10 },
+            { setor: "CLU", assunto: "LICENÇA PARA DEMOLIÇÃO", andamento: 8, q1: 6, q2: 11, q3: 3, q4: 5, totalConc: 25, total: 33 },
+            { setor: "CLU", assunto: "LICENÇA PARA DESMEMBRAMENTO / DESDOBRO", andamento: 73, q1: 1, q2: 4, q3: 5, q4: 3, totalConc: 13, total: 86 },
+            { setor: "GELAP", assunto: "LICENÇA FUNC. PARQUES/CIRCO", andamento: 2, q1: 1, q2: 0, q3: 0, q4: 0, totalConc: 1, total: 3 },
+            { setor: "CLU", assunto: "LICENÇA IMPL. CONDOMÍNIO DE LOTES", andamento: 7, q1: 1, q2: 0, q3: 1, q4: 0, totalConc: 2, total: 9 },
+            { setor: "CLU", assunto: "LICENÇA IMPL. TAPUME", andamento: 3, q1: 0, q2: 0, q3: 0, q4: 0, totalConc: 0, total: 3 },
+            { setor: "GELAP", assunto: "LICENÇA INST. EQUIPAMENTO FIXO", andamento: 13, q1: 0, q2: 0, q3: 39, q4: 2, totalConc: 41, total: 54 },
+            { setor: "CLU", assunto: "LICENÇA PARA LOTEAMENTO / RELOTEAMENTO", andamento: 7, q1: 0, q2: 0, q3: 0, q4: 0, totalConc: 0, total: 7 },
+            { setor: "CLU", assunto: "LICENÇA OBRAS DE INFRAESTRUTURA", andamento: 36, q1: 3, q2: 3, q3: 7, q4: 2, totalConc: 15, total: 51 },
+            { setor: "GELAP", assunto: "LICENÇA EVENTOS EM ÁREA PRIVADA", andamento: 3, q1: 2, q2: 1, q3: 1, q4: 10, totalConc: 14, total: 17 },
+            { setor: "GELAP", assunto: "LICENÇA EVENTOS EM ÁREA PÚBLICA", andamento: 13, q1: 3, q2: 0, q3: 1, q4: 12, totalConc: 16, total: 29 },
+            { setor: "GELAP", assunto: "LICENÇA EVENTOS DIVULGAÇÃO", andamento: 0, q1: 0, q2: 0, q3: 1, q4: 3, totalConc: 4, total: 4 },
+            { setor: "CLU", assunto: "LICENÇA PARA REMEMBRAMENTO", andamento: 18, q1: 5, q2: 3, q3: 2, q4: 7, totalConc: 17, total: 35 },
+            { setor: "CLU", assunto: "LICENÇA PARA REPAROS GERAIS", andamento: 5, q1: 0, q2: 2, q3: 2, q4: 0, totalConc: 4, total: 9 },
+            { setor: "CLA", assunto: "LICENÇA PARA TERRAPLANAGEM", andamento: 27, q1: 11, q2: 10, q3: 11, q4: 6, totalConc: 38, total: 65 },
+            { setor: "CLU", assunto: "LOTEAMENTO DE INTERESSE SOCIAL", andamento: 1, q1: 0, q2: 0, q3: 0, q4: 0, totalConc: 0, total: 1 },
+            { setor: "CLU", assunto: "MODIFICAÇÃO DO PROJETO", andamento: 22, q1: 5, q2: 8, q3: 6, q4: 3, totalConc: 22, total: 44 },
+            { setor: "CLU", assunto: "OUTROS SERVIÇOS", andamento: 42, q1: 1, q2: 0, q3: 8, q4: 2, totalConc: 11, total: 53 },
+            { setor: "CLA", assunto: "OUTROS SERVIÇOS", andamento: 35, q1: 2, q2: 2, q3: 4, q4: 3, totalConc: 11, total: 46 },
+            { setor: "DIROP", assunto: "PROCESSO FISCAL", andamento: 12, q1: 0, q2: 0, q3: 0, q4: 0, totalConc: 0, total: 12 },
+            { setor: "CLA", assunto: "PRORROGAÇÃO DE LICENÇA/ AUTORIZAÇÃO", andamento: 0, q1: 1, q2: 0, q3: 1, q4: 0, totalConc: 2, total: 2 },
+            { setor: "CLU", assunto: "RECONSIDERAÇÃO DE PARECER/ PROCESSO", andamento: 11, q1: 1, q2: 2, q3: 3, q4: 1, totalConc: 7, total: 18 },
+            { setor: "GELAP", assunto: "RECONSIDERAÇÃO DE PARECER/ PROCESSO", andamento: 1, q1: 1, q2: 1, q3: 0, q4: 0, totalConc: 2, total: 3 },
+            { setor: "CLA", assunto: "RECONSIDERAÇÃO DE PARECER/ PROCESSO", andamento: 2, q1: 0, q2: 1, q3: 0, q4: 0, totalConc: 1, total: 3 },
+            { setor: "COGEFIN", assunto: "RECONSIDERAÇÃO DE PARECER/ PROCESSO", andamento: 3, q1: 0, q2: 0, q3: 0, q4: 0, totalConc: 0, total: 3 },
+            { setor: "CPP", assunto: "RECONSIDERAÇÃO DE PARECER/ PROCESSO", andamento: 8, q1: 0, q2: 0, q3: 0, q4: 0, totalConc: 0, total: 8 },
+            { setor: "CLA", assunto: "RENOVAÇÃO DE LICENÇA AMBIENTAL (RLA)", andamento: 30, q1: 3, q2: 4, q3: 6, q4: 8, totalConc: 21, total: 51 },
+            { setor: "CLU", assunto: "RENOVAÇÃO DE LICENÇA DE CONSTRUÇÃO", andamento: 4, q1: 0, q2: 2, q3: 0, q4: 0, totalConc: 2, total: 6 },
+            { setor: "GELAP", assunto: "RENOVAÇÃO LICENÇA EQUIP. FIXO", andamento: 13, q1: 2, q2: 5, q3: 3, q4: 1, totalConc: 11, total: 24 },
+            { setor: "GELAP", assunto: "RENOVAÇÃO ALVARÁ DE PUBLICIDADE", andamento: 18, q1: 41, q2: 37, q3: 8, q4: 8, totalConc: 94, total: 112 },
+            { setor: "CIM", assunto: "SOLICITAÇÃO CÓPIA PROC. PARCIAL", andamento: 19, q1: 0, q2: 0, q3: 0, q4: 0, totalConc: 0, total: 19 },
+            { setor: "CIM", assunto: "SOLICITAÇÃO CÓPIA PROC. TOTAL", andamento: 26, q1: 0, q2: 0, q3: 0, q4: 0, totalConc: 0, total: 26 },
+            { setor: "CLU", assunto: "TERMO DE REC. EDIFICAÇÃO CONCLUÍDA-TREC", andamento: 158, q1: 18, q2: 29, q3: 49, q4: 30, totalConc: 126, total: 284 },
+            { setor: "CLA", assunto: "TRANSFERENCIA DA TITULARIDADE", andamento: 2, q1: 1, q2: 0, q3: 1, q4: 0, totalConc: 2, total: 4 },
+            { setor: "CLU", assunto: "TRANSFERÊNCIA DE TITULARIDADE DE ALVARÁ", andamento: 3, q1: 1, q2: 0, q3: 0, q4: 1, totalConc: 2, total: 5 },
+            { setor: "CLU", assunto: "TRANSF. OU CANCEL. RESPONSÁVEL TÉCNICO", andamento: 10, q1: 2, q2: 1, q3: 5, q4: 0, totalConc: 8, total: 18 },
+        ];
+
+        const COLORS = ['#8854d0', '#20bf6b', '#eb3b5a', '#fa8231', '#2d98da', '#4b6584', '#f7b731', '#a55eea'];
+
+        // --- COMPONENTE PRINCIPAL ---
+        function DashboardSEDUR() {
+            const [selectedTrimestre, setSelectedTrimestre] = useState('Todos');
+            const [selectedSetor, setSelectedSetor] = useState('Todos');
+            const [selectedAssunto, setSelectedAssunto] = useState('Todos');
+
+            const setores = useMemo(() => ['Todos', ...new Set(RAW_DATA.map(d => d.setor))].sort(), []);
+            const assuntos = useMemo(() => {
+                let filteredBySetor = RAW_DATA;
+                if (selectedSetor !== 'Todos') {
+                    filteredBySetor = RAW_DATA.filter(d => d.setor === selectedSetor);
+                }
+                return ['Todos', ...new Set(filteredBySetor.map(d => d.assunto))].sort();
+            }, [selectedSetor]);
+
+            const filteredData = useMemo(() => {
+                return RAW_DATA.filter(item => {
+                    const matchSetor = selectedSetor === 'Todos' || item.setor === selectedSetor;
+                    const matchAssunto = selectedAssunto === 'Todos' || item.assunto === selectedAssunto;
+                    return matchSetor && matchAssunto;
+                });
+            }, [selectedSetor, selectedAssunto]);
+
+            const kpiData = useMemo(() => {
+                const totalAndamento = filteredData.reduce((acc, curr) => acc + curr.andamento, 0);
+                const totalQ1 = filteredData.reduce((acc, curr) => acc + curr.q1, 0);
+                const totalQ2 = filteredData.reduce((acc, curr) => acc + curr.q2, 0);
+                const totalQ3 = filteredData.reduce((acc, curr) => acc + curr.q3, 0);
+                const totalQ4 = filteredData.reduce((acc, curr) => acc + curr.q4, 0);
+                
+                let totalConcluidoPeriodo = 0;
+                if (selectedTrimestre === 'Todos') totalConcluidoPeriodo = totalQ1 + totalQ2 + totalQ3 + totalQ4;
+                else if (selectedTrimestre === '1º') totalConcluidoPeriodo = totalQ1;
+                else if (selectedTrimestre === '2º') totalConcluidoPeriodo = totalQ2;
+                else if (selectedTrimestre === '3º') totalConcluidoPeriodo = totalQ3;
+                else if (selectedTrimestre === '4º') totalConcluidoPeriodo = totalQ4;
+
+                const totalGeral = totalAndamento + totalConcluidoPeriodo;
+                const denominador = totalAndamento + totalConcluidoPeriodo;
+                
+                const eficienciaVal = denominador > 0 
+                    ? ((totalConcluidoPeriodo / denominador) * 100).toFixed(1) 
+                    : "0.0";
+
+                return {
+                    andamento: totalAndamento,
+                    concluido: totalConcluidoPeriodo,
+                    totalGeral,
+                    q1: totalQ1, q2: totalQ2, q3: totalQ3, q4: totalQ4,
+                    eficiencia: eficienciaVal
+                };
+            }, [filteredData, selectedTrimestre]);
+
+            const chartData = useMemo(() => {
+                if (selectedAssunto !== 'Todos') return { topConcluded: [], topOngoing: [] };
+
+                const sortedByConcluded = [...filteredData].sort((a, b) => {
+                    let valA, valB;
+                    if (selectedTrimestre === 'Todos') { valA = a.totalConc; valB = b.totalConc; }
+                    else if (selectedTrimestre === '1º') { valA = a.q1; valB = b.q1; }
+                    else if (selectedTrimestre === '2º') { valA = a.q2; valB = b.q2; }
+                    else if (selectedTrimestre === '3º') { valA = a.q3; valB = b.q3; }
+                    else { valA = a.q4; valB = b.q4; }
+                    return valB - valA;
+                }).slice(0, 15);
+
+                const sortedByOngoing = [...filteredData].sort((a, b) => b.andamento - a.andamento).slice(0, 15);
+
+                return { topConcluded: sortedByConcluded, topOngoing: sortedByOngoing };
+            }, [filteredData, selectedTrimestre, selectedAssunto]);
+
+            const pieData = useMemo(() => {
+                const sectorMap = {};
+                filteredData.forEach(item => {
+                    if (!sectorMap[item.setor]) sectorMap[item.setor] = 0;
+                    let val = 0;
+                    if (selectedTrimestre === 'Todos') val = item.totalConc;
+                    else if (selectedTrimestre === '1º') val = item.q1;
+                    else if (selectedTrimestre === '2º') val = item.q2;
+                    else if (selectedTrimestre === '3º') val = item.q3;
+                    else val = item.q4;
+                    sectorMap[item.setor] += val;
+                });
+                return Object.keys(sectorMap).map(key => ({ name: key, value: sectorMap[key] })).filter(i => i.value > 0);
+            }, [filteredData, selectedTrimestre]);
+
+            const singleSubjectTrend = useMemo(() => {
+                if (selectedAssunto === 'Todos' || filteredData.length === 0) return [];
+                const item = filteredData[0];
+                return [
+                    { name: '1º Trim', Concluidos: item.q1, Andamento: item.andamento },
+                    { name: '2º Trim', Concluidos: item.q2, Andamento: item.andamento },
+                    { name: '3º Trim', Concluidos: item.q3, Andamento: item.andamento },
+                    { name: '4º Trim', Concluidos: item.q4, Andamento: item.andamento },
+                ];
+            }, [filteredData, selectedAssunto]);
+
+            const activeItem = filteredData.length > 0 ? filteredData[0] : {};
+
+            const q4Data = useMemo(() => {
+                return filteredData.filter(d => d.q4 > 0).sort((a, b) => b.q4 - a.q4).slice(0, 10);
+            }, [filteredData]);
+
+            return (
+                <div className="min-h-screen bg-gray-50 font-sans text-gray-800 pb-12">
+                    {/* Header */}
+                    <header className="bg-white shadow-sm border-b border-gray-200">
+                        <div className="max-w-7xl mx-auto px-4 py-6 sm:px-6 lg:px-8 flex flex-col md:flex-row justify-between items-center gap-4">
+                            <div className="flex items-center gap-3">
+                                <div className="text-violet-700">
+                                    <IconLayoutDashboard />
+                                </div>
+                                <div>
+                                    <h1 className="text-2xl font-bold text-violet-700">Painel Processos Concluídos e em Andamento - 2025</h1>
+                                    <p className="text-sm text-gray-500 flex items-center gap-1">
+                                        <span className="inline-block w-3 h-3"></span> Dados extraídos do SIS-SEDUR em 24 de Novembro de 2025
+                                    </p>
+                                </div>
+                            </div>
+                            <div className="bg-violet-50 px-4 py-2 rounded-lg border border-violet-100">
+                                <span className="text-violet-800 font-semibold text-sm">Status: Oficial</span>
+                            </div>
+                        </div>
+                    </header>
+
+                    {/* Controls */}
+                    <div className="max-w-7xl mx-auto px-4 py-6 sm:px-6 lg:px-8">
+                        <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-200 flex flex-wrap gap-4 items-end">
+                            <div className="flex flex-col gap-1 w-full md:w-auto">
+                                <label className="text-xs font-semibold text-gray-500 uppercase flex items-center gap-1">
+                                    <span className="w-3 h-3 inline-block"></span> Trimestre (Visualização)
+                                </label>
+                                <select 
+                                    className="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-violet-500 focus:border-violet-500 block w-full p-2.5"
+                                    value={selectedTrimestre}
+                                    onChange={(e) => setSelectedTrimestre(e.target.value)}
+                                >
+                                    <option value="Todos">Visão Anual (Todos)</option>
+                                    <option value="1º">1º Trimestre</option>
+                                    <option value="2º">2º Trimestre</option>
+                                    <option value="3º">3º Trimestre</option>
+                                    <option value="4º">4º Trimestre</option>
+                                </select>
+                            </div>
+
+                            <div className="flex flex-col gap-1 w-full md:w-auto">
+                                <label className="text-xs font-semibold text-gray-500 uppercase flex items-center gap-1">
+                                    <span className="w-3 h-3 inline-block"></span> Setor
+                                </label>
+                                <select 
+                                    className="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-violet-500 focus:border-violet-500 block w-full p-2.5 min-w-[150px]"
+                                    value={selectedSetor}
+                                    onChange={(e) => { setSelectedSetor(e.target.value); setSelectedAssunto('Todos'); }}
+                                >
+                                    {setores.map(s => <option key={s} value={s}>{s}</option>)}
+                                </select>
+                            </div>
+
+                            <div className="flex flex-col gap-1 w-full md:flex-1">
+                                <label className="text-xs font-semibold text-gray-500 uppercase flex items-center gap-1">
+                                    <span className="w-3 h-3 inline-block"></span> Assunto
+                                </label>
+                                <select 
+                                    className="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-violet-500 focus:border-violet-500 block w-full p-2.5"
+                                    value={selectedAssunto}
+                                    onChange={(e) => setSelectedAssunto(e.target.value)}
+                                >
+                                    {assuntos.map(a => <option key={a} value={a}>{a}</option>)}
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Main Content */}
+                    <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+                        
+                        {/* KPI Cards */}
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                            <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 border-l-4 border-l-violet-500 hover:shadow-md transition-shadow">
+                                <div className="flex justify-between items-start">
+                                    <div>
+                                        <p className="text-sm font-medium text-gray-500">Concluídos ({selectedTrimestre === 'Todos' ? '2025' : `${selectedTrimestre} Trim`})</p>
+                                        <h3 className="text-3xl font-bold text-gray-800 mt-1">{kpiData.concluido}</h3>
+                                    </div>
+                                    <div className="text-violet-500 opacity-50"><IconCheckCircle className="h-6 w-6" /></div>
+                                </div>
+                                <p className="text-xs text-violet-600 mt-2 font-medium">Processos finalizados no período</p>
+                            </div>
+
+                            <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 border-l-4 border-l-amber-500 hover:shadow-md transition-shadow">
+                                <div className="flex justify-between items-start">
+                                    <div>
+                                        <p className="text-sm font-medium text-gray-500">Em Andamento (Estoque)</p>
+                                        <h3 className="text-3xl font-bold text-gray-800 mt-1">{kpiData.andamento}</h3>
+                                    </div>
+                                    <div className="text-amber-500 opacity-50"><IconClock className="h-6 w-6" /></div>
+                                </div>
+                                <p className="text-xs text-amber-600 mt-2 font-medium">Posição em 24/11/2025</p>
+                            </div>
+
+                            <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 border-l-4 border-l-emerald-500 hover:shadow-md transition-shadow">
+                                <div className="flex justify-between items-start">
+                                    <div>
+                                        <p className="text-sm font-medium text-gray-500">Total Movimentado</p>
+                                        <h3 className="text-3xl font-bold text-gray-800 mt-1">{kpiData.concluido + kpiData.andamento}</h3>
+                                    </div>
+                                    <div className="text-emerald-500 opacity-50"><IconFilter /></div>
+                                </div>
+                                <div className="mt-2 w-full bg-gray-200 rounded-full h-1.5">
+                                    <div className="bg-emerald-500 h-1.5 rounded-full" style={{ width: `${parseFloat(kpiData.eficiencia)}%` }}></div>
+                                </div>
+                                <p className="text-xs text-gray-500 mt-1">{kpiData.eficiencia}% Resolutividade (Período)</p>
+                            </div>
+
+                            <div className="bg-violet-700 p-6 rounded-xl shadow-sm text-white">
+                                <div className="flex justify-between items-start">
+                                    <div>
+                                        <p className="text-sm font-medium text-violet-200">Destaque 4º Trimestre</p>
+                                        <h3 className="text-3xl font-bold mt-1">{kpiData.q4}</h3>
+                                    </div>
+                                    <div className="text-white opacity-80"><IconTrendingUp /></div>
+                                </div>
+                                <p className="text-xs text-violet-200 mt-2">Processos concluídos no trimestre atual</p>
+                            </div>
+                        </div>
+
+                        {/* Charts Area */}
+                        {selectedAssunto !== 'Todos' ? (
+                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                            <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-200 lg:col-span-2">
+                                <h2 className="text-lg font-bold text-violet-700 mb-6 flex items-center gap-2">
+                                    <span className="w-5 h-5 inline-block"><IconTrendingUp /></span> Evolução Trimestral: {selectedAssunto}
+                                </h2>
+                                <div className="h-80 w-full">
+                                    {singleSubjectTrend.length > 0 ? (
+                                        <ResponsiveContainer width="100%" height="100%">
+                                            <AreaChart data={singleSubjectTrend} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
+                                                <defs>
+                                                    <linearGradient id="colorConc" x1="0" y1="0" x2="0" y2="1">
+                                                        <stop offset="5%" stopColor="#8854d0" stopOpacity={0.8}/>
+                                                        <stop offset="95%" stopColor="#8854d0" stopOpacity={0}/>
+                                                    </linearGradient>
+                                                </defs>
+                                                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e5e7eb" />
+                                                <XAxis dataKey="name" axisLine={false} tickLine={false} />
+                                                <YAxis axisLine={false} tickLine={false} />
+                                                <Tooltip contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)' }} />
+                                                <Legend />
+                                                <Area type="monotone" dataKey="Concluidos" stroke="#8854d0" fillOpacity={1} fill="url(#colorConc)" name="Processos Concluídos" />
+                                            </AreaChart>
+                                        </ResponsiveContainer>
+                                    ) : (
+                                        <div className="h-full flex items-center justify-center text-gray-400">Sem dados para exibir com os filtros atuais.</div>
+                                    )}
+                                </div>
+                                <div className="mt-4 p-4 bg-gray-50 rounded-lg border border-gray-200 flex flex-wrap gap-4 text-sm">
+                                    <span className="font-semibold text-gray-700">Total Concluído 2025: <span className="text-violet-700">{activeItem.totalConc || 0}</span></span>
+                                    <span className="font-semibold text-gray-700">Em Andamento Hoje: <span className="text-amber-600">{activeItem.andamento || 0}</span></span>
+                                    <span className="font-semibold text-gray-700">Setor Responsável: <span className="text-gray-900">{activeItem.setor || '-'}</span></span>
+                                </div>
+                            </div>
+                        </div>
+                        ) : (
+                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                            <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-200">
+                                <h2 className="text-lg font-bold text-violet-700 mb-2 flex items-center gap-2">
+                                    <span className="w-5 h-5 inline-block"><IconCheckCircle className="h-5 w-5"/></span> Top 15 - Processos Concluídos
+                                </h2>
+                                <p className="text-xs text-gray-500 mb-6">Período: {selectedTrimestre === 'Todos' ? 'Ano de 2025' : `${selectedTrimestre} Trimestre`}</p>
+                                <div className="h-[400px] w-full">
+                                    {chartData.topConcluded.length > 0 ? (
+                                        <ResponsiveContainer width="100%" height="100%">
+                                            <BarChart layout="vertical" data={chartData.topConcluded} margin={{ top: 5, right: 30, left: 10, bottom: 5 }}>
+                                                <CartesianGrid strokeDasharray="3 3" horizontal={true} vertical={false} stroke="#f0f0f0" />
+                                                <XAxis type="number" hide />
+                                                <YAxis type="category" dataKey="assunto" width={180} tick={{fontSize: 10}} interval={0} />
+                                                <Tooltip cursor={{fill: '#f5f3ff'}} contentStyle={{ borderRadius: '8px' }} />
+                                                <Bar 
+                                                    dataKey={selectedTrimestre === 'Todos' ? 'totalConc' : (selectedTrimestre === '1º' ? 'q1' : (selectedTrimestre === '2º' ? 'q2' : (selectedTrimestre === '3º' ? 'q3' : 'q4')))} 
+                                                    name="Concluídos" 
+                                                    fill="#8854d0" 
+                                                    radius={[0, 4, 4, 0]} 
+                                                    barSize={15}
+                                                />
+                                            </BarChart>
+                                        </ResponsiveContainer>
+                                    ) : (
+                                        <div className="h-full flex items-center justify-center text-gray-400">Sem dados.</div>
+                                    )}
+                                </div>
+                            </div>
+
+                            <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-200">
+                                <h2 className="text-lg font-bold text-violet-700 mb-2 flex items-center gap-2">
+                                    <span className="w-5 h-5 inline-block"><IconClock className="h-5 w-5"/></span> Top 15 - Processos em Andamento
+                                </h2>
+                                <p className="text-xs text-gray-500 mb-6">Estoque acumulado até 24/11/2025</p>
+                                <div className="h-[400px] w-full">
+                                    {chartData.topOngoing.length > 0 ? (
+                                        <ResponsiveContainer width="100%" height="100%">
+                                            <BarChart layout="vertical" data={chartData.topOngoing} margin={{ top: 5, right: 30, left: 10, bottom: 5 }}>
+                                                <CartesianGrid strokeDasharray="3 3" horizontal={true} vertical={false} stroke="#f0f0f0" />
+                                                <XAxis type="number" hide />
+                                                <YAxis type="category" dataKey="assunto" width={180} tick={{fontSize: 10}} interval={0} />
+                                                <Tooltip cursor={{fill: '#fff7ed'}} contentStyle={{ borderRadius: '8px' }} />
+                                                <Bar dataKey="andamento" name="Em Andamento" fill="#fa8231" radius={[0, 4, 4, 0]} barSize={15} />
+                                            </BarChart>
+                                        </ResponsiveContainer>
+                                    ) : (
+                                        <div className="h-full flex items-center justify-center text-gray-400">Sem dados.</div>
+                                    )}
+                                </div>
+                            </div>
+                        </div>
+                        )}
+
+                        {/* Distribution and Q4 Analysis */}
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                            <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-200 md:col-span-1">
+                                <h2 className="text-lg font-bold text-violet-700 mb-6 flex items-center gap-2">
+                                    <span className="w-5 h-5 inline-block"><IconPieChart /></span> Distribuição por Setor
+                                </h2>
+                                <div className="h-64 w-full">
+                                    {pieData.length > 0 ? (
+                                        <ResponsiveContainer width="100%" height="100%">
+                                            <PieChart>
+                                                <Pie
+                                                    data={pieData}
+                                                    cx="50%"
+                                                    cy="50%"
+                                                    innerRadius={60}
+                                                    outerRadius={80}
+                                                    paddingAngle={5}
+                                                    dataKey="value"
+                                                >
+                                                    {pieData.map((entry, index) => (
+                                                        <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                                                    ))}
+                                                </Pie>
+                                                <Tooltip />
+                                                <Legend verticalAlign="bottom" height={36} iconType="circle" wrapperStyle={{fontSize: '10px'}} />
+                                            </PieChart>
+                                        </ResponsiveContainer>
+                                    ) : (
+                                        <div className="h-full flex items-center justify-center text-gray-400">Sem dados neste recorte.</div>
+                                    )}
+                                </div>
+                                <p className="text-center text-xs text-gray-500 mt-2">Referente a processos Concluídos ({selectedTrimestre})</p>
+                            </div>
+
+                            <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-200 md:col-span-2 flex flex-col">
+                                <div className="flex justify-between items-center mb-6">
+                                    <h2 className="text-lg font-bold text-violet-700 flex items-center gap-2">
+                                        <span className="w-5 h-5 inline-block"><IconTrendingUp /></span> Análise 4º Trimestre (Concluídos)
+                                    </h2>
+                                    <span className="px-3 py-1 bg-violet-100 text-violet-800 text-xs font-bold rounded-full">Destaque</span>
+                                </div>
+                                
+                                <div className="flex-1 w-full">
+                                    {q4Data.length > 0 ? (
+                                        <ResponsiveContainer width="100%" height="100%" minHeight={250}>
+                                            <BarChart data={q4Data}>
+                                                <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                                                <XAxis dataKey="assunto" hide />
+                                                <YAxis />
+                                                <Tooltip contentStyle={{ borderRadius: '8px' }} labelStyle={{ color: '#444' }} />
+                                                <Bar dataKey="q4" name="Concluídos 4º Trim" fill="#8854d0" radius={[4, 4, 0, 0]} />
+                                            </BarChart>
+                                        </ResponsiveContainer>
+                                    ) : (
+                                        <div className="h-full flex items-center justify-center text-gray-400">Sem dados no 4º Trimestre para a seleção atual.</div>
+                                    )}
+                                </div>
+                                <p className="text-xs text-gray-500 mt-4 text-center italic">Exibindo os 10 assuntos com maior volume de conclusão no 4º Trimestre.</p>
+                            </div>
+                        </div>
+
+                        {/* Insights */}
+                        <div className="bg-gradient-to-r from-violet-100 to-white p-6 rounded-xl border border-violet-200">
+                            <h2 className="text-lg font-bold text-violet-800 mb-4 flex items-center gap-2">
+                                <span className="w-5 h-5 inline-block"><IconAlertCircle /></span> Insights & Indicadores de Desempenho
+                            </h2>
+                            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 text-sm text-gray-700">
+                                <div className="bg-white/60 p-4 rounded-lg">
+                                    <strong className="block text-violet-700 mb-1">Volumetria no 4º Trimestre</strong>
+                                    No último período registrado, o volume de conclusões foi de <strong>{kpiData.q4}</strong> processos. 
+                                    Isso representa aproximadamente <strong>{kpiData.totalGeral > 0 ? ((kpiData.q4 / kpiData.totalGeral)*100).toFixed(1) : "0.0"}%</strong> de toda a produção do ano de 2025 até o momento.
+                                </div>
+                                <div className="bg-white/60 p-4 rounded-lg">
+                                    <strong className="block text-violet-700 mb-1">Passivo de Processos</strong>
+                                    O maior gargalo atual encontra-se nos processos de <strong>{chartData.topOngoing[0]?.assunto || 'N/A'}</strong>, 
+                                    que representam sozinhos uma parcela significativa dos processos em análise.
+                                </div>
+                                <div className="bg-white/60 p-4 rounded-lg">
+                                    <strong className="block text-violet-700 mb-1">Eficiência Operacional</strong>
+                                    A taxa global de resolutividade (Concluídos / Total Movimentado) para a seleção atual é de <strong>{kpiData.eficiencia}%</strong>. 
+                                    Um indicador acima de 50% sugere um fluxo de saída saudável em relação ao estoque.
+                                </div>
+                            </div>
+                        </div>
+                    </main>
+
+                    {/* Footer */}
+                    <footer className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-12 pt-8 border-t border-gray-200">
+                        <div className="flex flex-col md:flex-row justify-between items-center text-center md:text-left gap-4">
+                            <div>
+                                <h4 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-2">REALIZAÇÃO</h4>
+                                <p className="text-xs text-gray-600 font-semibold">Coordenadoria de Planejamento e Projetos (CPP)</p>
+                                <p className="text-xs text-gray-600 font-semibold">Diretoria de Urbanismo (DIRURB)</p>
+                                <p className="text-xs text-gray-600 font-semibold">Secretaria de Desenvolvimento Urbano e Meio Ambiente (SEDUR) / PMC</p>
+                            </div>
+                            <div className="text-[10px] text-gray-400">
+                                © 2025 PMC/SEDUR. Todos os direitos reservados.
+                            </div>
+                        </div>
+                    </footer>
+                </div>
+            );
+        }
+
+        // Renderização
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<DashboardSEDUR />);
+    </script>
+</body>
+</html>
